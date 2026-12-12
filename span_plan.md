@@ -228,13 +228,61 @@ triangle that kills e's loop. The code finds d without a boundary matrix:
 5. If e joins a component to itself, its lifetime stays infinite. Death-giving edges are never read
    here, and on a surface with genus, essential loops never die.
 
-Why this works, in forward time: the loop born at e cuts off a region of the surface, and it dies
-when the first region on either side is completely filled. In reverse time, the triangles after e
-form the dual components on e's two sides. Each component is "born" at its latest triangle. The
-side whose latest triangle comes earlier is the side that fills first, and its latest triangle is
-the one that fills it: dth(e). A region that touches the boundary never fills, which is why the
-outside is the oldest node. This is the standard duality between the 1-dimensional persistence of a
-surface and the 0-dimensional persistence of its dual graph under the reversed order.
+**Why it tracks loops.** Stop the sphere at a radius r. A simplex is *covered* if it is in the
+filter at this radius. All other simplices are *uncovered*.
+
+The uncovered triangles form groups. Two uncovered triangles are in the same group if they share an
+uncovered edge. Each group is called a *patch*. In the dual graph, each patch is one connected
+component of the uncovered triangles and uncovered edges. Vertices do not help here: two uncovered
+triangles that share a covered edge are in different patches, and an edge is always covered before
+its triangles.
+
+Each patch has a cycle of covered edges around it. Persistence tracks these cycles. One cycle is
+redundant, so the number of independent cycles is the number of patches minus 1 (genus adds
+essential cycles).
+
+When the radius increases, two events change the patches:
+- **An edge e becomes covered.** If e divides one patch into two patches, a cycle is born. Then e
+  is a birth-giving edge. If e does not divide a patch, e is a tree edge.
+- **The last triangle of a patch becomes covered.** The patch is then gone, and the cycle around it
+  dies.
+
+The cycle born at e separates the two new patches. It dies when the first of these two patches is
+gone. The last triangle of that patch is dth(e).
+
+Example: in `tube-example.svg`, the edge at c divides the uncovered surface into a short patch and
+a long patch. The short patch is gone first. Its last triangle is at d.
+
+**Why the pass runs in reverse order.** In forward order, patches divide. Union-find can merge
+components, but it cannot divide them. In reverse filter order, each division becomes a merge:
+- The uncovered region starts empty and grows.
+- A patch first appears at its latest triangle. This triangle is the root of the patch.
+- When the pass processes an edge e that joins two patches, these are the two patches that e
+  divided in forward order.
+- Compare the two roots. The root that comes earlier in the forward filter belongs to the patch
+  that was gone first. This root is dth(e), and lifetime(e) = f_x(dth(e)) - f_x(e).
+- The other root stays as the root of the merged patch.
+
+**The three types of edge.**
+
+| Result when the pass processes e | Type of e | Lifetime |
+| --- | --- | --- |
+| e joins two different patches | birth-giving, and its cycle dies | finite: f_x(dth(e)) - f_x(e) |
+| e joins a patch to itself, and e is a tree edge | death-giving | not used |
+| e joins a patch to itself, and e is not a tree edge | birth-giving, and its cycle never dies (genus) | infinite |
+
+The outside node comes later than every triangle. A patch that touches the boundary of the surface
+is never gone, so the outside node never loses a comparison. On a closed surface, the patch of the
+last triangle has the same role: it wins every merge, and the last triangle is never paired with an
+edge.
+
+**In the code.** All triangle nodes exist from the start, and the loop runs over the edges only.
+This gives the same result, because a triangle comes after its three edges in the filter, so in
+reverse order it is already uncovered when its edges are processed. The roots are compared by
+filter position (`t_perm.inv`).
+
+This pass is the Kruskal pass again, on the dual graph and in reverse order: the 1-dimensional
+persistence of the surface is the 0-dimensional persistence of its dual graph.
 
 How it was checked:
 - 120 of 120 random points on a sphere, a torus and the open cylinder agreed with a Z2 matrix
