@@ -1,18 +1,14 @@
 //! The spanning-tree wall test for dimension 1, a cheaper alternative to vineyards.
 //!
 //! At a point `x`, the death-giving edges of the lower-star filtration of `|. - x|^2` form the
-//! minimum spanning tree of the complex (Kruskal).  A grid edge `(p, q)` carries a Faustian
-//! interchange of edges iff the trees at `p` and `q` differ, so the unpruned dim-1 walls are
-//! exactly the grid edges whose trees differ.
+//! minimum spanning tree of the complex. A grid edge `(p, q)` carries a Faustian interchange of
+//! edges iff the trees at `p` and `q` differ.
 //!
-//! For pruning, each grid edge reports the pairs `(c, b)`, `b` leaving the tree and `c`
-//! entering, for which both `T_p - b + c` and `T_q - c + b` are trees (a symmetric exchange),
-//! together with the lifetime of the cycle born at `c` at `p` and at `b` at `q`.  Those lifetimes
-//! come from union-find on the dual graph (the triangles) in reverse filter order, which needs a
-//! 2-manifold, possibly with boundary.
-//!
-//! The output has the format of [crate::Mars::run_slim], so the slim pruning and export apply
-//! unchanged.  Python prototype and results: `experiments/spanning_tree/` and `TODO.md`.
+//! For pruning, each grid edge reports the pairs `(c, b)`, `b` leaving the tree and `c` entering,
+//! for which both `T_p - b + c` and `T_q - c + b` are trees (a symmetric exchange), together with
+//! the lifetime of the cycle born at `c` at `p` and at `b` at `q`. Those lifetimes come from
+//! union-find on the dual graph (the triangles) in reverse filter order, which needs a 2-manifold,
+//! possibly with boundary.
 
 use crate::{
     complex::{Complex, Pos},
@@ -24,47 +20,120 @@ use crate::{
 /// The complex, with the one or two triangles of every edge.
 pub struct SpanningTrees<'a> {
     complex: &'a Complex,
-    /// Triangles of each edge; the index `#triangles` stands for the outside of a boundary edge.
-    edge_tris: Vec<[usize; 2]>,
+    /// The two adjacent triangles for an edge. The marker `#triangles` (e.g. 10, if the number of
+    /// triangles in the complex is 10) means the outside of a boundary edge.
+    edge_to_triangles: Vec<[usize; 2]>,
 }
 
 /// What the wall test needs at one point.
-pub struct PointTrees {
+pub struct SpanningTreeResult {
     /// Whether each edge is in the spanning tree (gives death).
-    tree: Vec<bool>,
+    is_in_spanning_tree: Vec<bool>,
     /// For each birth-giving edge, the lifetime of its cycle in squared distances, as
     /// [crate::Reduction::persistence] gives it (infinite for an essential cycle).
     lifetime: Vec<f64>,
-    /// DFS entry and exit times of every vertex in the tree (a forest if the complex is not
-    /// connected), and the edge to its parent (`usize::MAX` at roots).
-    tin: Vec<u32>,
-    tout: Vec<u32>,
-    parent_edge: Vec<usize>,
+    /// For every vertex, the time at which the depth-first search of the tree entered it and
+    /// the time at which it left it; see [Self::is_in_subtree]. The tree is a forest if the
+    /// complex is not connected.
+    entry_time: Vec<u32>,
+    exit_time: Vec<u32>,
+    /// For every vertex, the tree edge to its parent ([NO_PARENT] at a root).
+    edge_to_parent: Vec<usize>,
 }
 
-fn find(parent: &mut [usize], mut a: usize) -> usize {
-    while parent[a] != a {
-        parent[a] = parent[parent[a]];
-        a = parent[a];
+impl SpanningTreeResult {
+    /// Whether `vertex` is in the subtree of the spanning tree below `top`: `vertex` is `top`
+    /// itself or a descendant of it.
+    ///
+    /// The depth-first search enters a subtree at its top vertex and leaves that vertex only after
+    /// everything below it, so the subtree is the set of vertices entered between those two times.
+    ///
+    /// This is a O(1) operation.
+    fn is_in_subtree(&self, top: usize, vertex: usize) -> bool {
+        self.entry_time[top] <= self.entry_time[vertex]
+            && self.entry_time[vertex] < self.exit_time[top]
     }
-    a
+}
+
+/// `entry_time` of a vertex that the depth-first search has not reached yet.
+const NOT_VISITED: u32 = u32::MAX;
+/// `edge_to_parent` of the root of a tree.
+const NO_PARENT: usize = usize::MAX;
+
+/// Disjoint sets over `0..n`. Every set has one root, which stands for the set.
+struct UnionFind {
+    parent: Vec<usize>,
+}
+
+impl UnionFind {
+    /// `n` sets of one element each.
+    fn new(n: usize) -> Self {
+        Self {
+            parent: (0..n).collect(),
+        }
+    }
+
+    /// The root of the set that contains `a`.
+    fn find(&mut self, mut a: usize) -> usize {
+        while self.parent[a] != a {
+            self.parent[a] = self.parent[self.parent[a]];
+            a = self.parent[a];
+        }
+        a
+    }
+
+    /// Joins the sets of `a` and `b`. Returns `true` if they were disconnected before, and `false`
+    /// if they were already in the same set.
+    fn union(&mut self, a: usize, b: usize) -> bool {
+        let a = self.find(a);
+        let b = self.find(b);
+        if a == b {
+            return false;
+        }
+        self.parent[a] = b;
+        true
+    }
+
+    /// Joins the sets of `a` and `b` by the elder rule: the root with the larger `age` stays the
+    /// root of the joined set. Returns the root that lost, or `None` if `a` and `b` were already
+    /// in the same set.
+    fn union_elder<A: PartialOrd>(
+        &mut self,
+        a: usize,
+        b: usize,
+        age: impl Fn(usize) -> A,
+    ) -> Option<usize> {
+        let a = self.find(a);
+        let b = self.find(b);
+        if a == b {
+            return None;
+        }
+        let (young, old) = if age(b) < age(a) { (b, a) } else { (a, b) };
+        self.parent[young] = old;
+        Some(young)
+    }
 }
 
 impl<'a> SpanningTrees<'a> {
     /// Fails unless every edge is in one or two triangles.
     pub fn new(complex: &'a Complex) -> Result<Self, String> {
-        let nt = complex.simplices_per_dim[2].len();
-        let mut tris = vec![Vec::new(); complex.simplices_per_dim[1].len()];
-        for (t, s) in complex.simplices_per_dim[2].iter().enumerate() {
+        let triangles = &complex.simplices_per_dim[2];
+        let outer_face_marker = triangles.len(); // Now even boundary edges have two adjacent faces.
+        let num_edges = complex.simplices_per_dim[1].len();
+
+        let mut edge_to_triangles = vec![Vec::new(); num_edges];
+        for (t, s) in triangles.iter().enumerate() {
             for &e in &s.boundary {
-                tris[e as usize].push(t);
+                edge_to_triangles[e as usize].push(t);
             }
         }
-        let edge_tris = tris
+
+        let edge_tris = edge_to_triangles
             .iter()
             .enumerate()
             .map(|(e, ts)| match ts[..] {
-                [a] => Ok([a, nt]),
+                // Boundary edges gets the outer_face_marker as its other adjacent.
+                [a] => Ok([a, outer_face_marker]),
                 [a, b] => Ok([a, b]),
                 _ => Err(format!(
                     "edge {e} is in {} triangles; the spanning-tree test needs a 2-manifold",
@@ -72,120 +141,166 @@ impl<'a> SpanningTrees<'a> {
                 )),
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { complex, edge_tris })
+
+        Ok(Self {
+            complex,
+            edge_to_triangles: edge_tris,
+        })
     }
 
+    /// Get the two indices of the vertex ends of an edge simplex.
     fn ends(&self, e: usize) -> [usize; 2] {
         let b = &self.complex.simplices_per_dim[1][e].boundary;
         [b[0] as usize, b[1] as usize]
     }
 
     /// The spanning tree, the lifetimes and the tree's DFS times at the point `x`.
-    pub fn at(&self, x: Pos) -> PointTrees {
-        let (vd, ed, td) = self.complex.distances_to(x);
+    pub fn at(&self, x: Pos) -> SpanningTreeResult {
+        let (vert_dist, edge_dist, tria_dist) = self.complex.distances_to(x);
         let (_, e_perm, t_perm) = compute_permutations(self.complex, x);
-        let (nv, ne, nt) = (vd.len(), ed.len(), td.len());
-        let edges_in_order = (0..ne as CI).map(|k| e_perm.map(k) as usize);
+        let (n_vert, n_edge, n_tria) = (vert_dist.len(), edge_dist.len(), tria_dist.len());
+        let edges_in_order = (0..n_edge as CI).map(|k| e_perm.map(k) as usize);
 
-        // Kruskal: an edge gives death iff it joins two components.
-        let mut parent: Vec<usize> = (0..nv).collect();
-        let mut tree = vec![false; ne];
+        // An edge is in the tree iff it joins two components. It then gives death.
+        let mut components = UnionFind::new(n_vert);
+        let mut is_in_spanning_tree = vec![false; n_edge];
         for e in edges_in_order.clone() {
-            let [a, b] = self.ends(e).map(|v| find(&mut parent, v));
-            if a != b {
-                parent[a] = b;
-                tree[e] = true;
-            }
+            let [u, v] = self.ends(e);
+            is_in_spanning_tree[e] = components.union(u, v);
         }
 
-        // Dual graph in reverse order, elder rule: a root is the oldest triangle of its component
-        // (the latest in filter order; the outside is older than all), and an edge joining two
-        // components is killed by the root of the younger one.
-        let age = |t: usize| {
-            if t == nt {
+        // Union-find on the dual graph, edges in reverse filter order. The sets are the patches
+        // of uncovered triangles (plus the outside, index `n_tria`). The root of a patch is its
+        // latest triangle in the filter; the outside counts as later than every triangle. When
+        // an edge joins two patches, the patch whose root comes earlier was filled first, and
+        // that root is the triangle that kills the cycle born at the edge.
+        let filter_position = |t: usize| {
+            if t == n_tria {
                 CI::MAX
             } else {
                 t_perm.inv(t as CI)
             }
         };
-        let mut parent: Vec<usize> = (0..=nt).collect();
-        let mut lifetime = vec![f64::INFINITY; ne];
+        let mut patches = UnionFind::new(n_tria + 1);
+        let mut lifetime = vec![f64::INFINITY; n_edge];
         for e in edges_in_order.rev() {
-            let [a, b] = self.edge_tris[e].map(|t| find(&mut parent, t));
-            if a != b {
-                let (old, young) = if age(a) > age(b) { (a, b) } else { (b, a) };
-                parent[young] = old;
-                lifetime[e] = td[young] - ed[e];
+            let [s, t] = self.edge_to_triangles[e];
+            if let Some(killer) = patches.union_elder(s, t, filter_position) {
+                lifetime[e] = tria_dist[killer] - edge_dist[e];
             }
         }
 
-        // DFS times, for "is edge x on the tree path between u and v".
-        let mut adj = vec![Vec::new(); nv];
-        for e in (0..ne).filter(|&e| tree[e]) {
-            let [a, b] = self.ends(e);
-            adj[a].push((b, e));
-            adj[b].push((a, e));
+        // Root the spanning tree and number its vertices by a depth-first search, so that
+        // `exchangeable` can test in constant time whether a vertex is below a tree edge.
+        //
+        // Every vertex gets an entry time (when the search first reaches it) and an exit time
+        // (when the search has finished everything below it); see
+        // `SpanningTreeResult::is_in_subtree`.
+
+        // The tree as adjacency lists: for each vertex, its `(neighbour, edge)` pairs.
+        let mut tree_neighbours = vec![Vec::new(); n_vert];
+        for edge in (0..n_edge).filter(|&e| is_in_spanning_tree[e]) {
+            let [u, v] = self.ends(edge);
+            tree_neighbours[u].push((v, edge));
+            tree_neighbours[v].push((u, edge));
         }
-        let (mut tin, mut tout, mut parent_edge) =
-            (vec![u32::MAX; nv], vec![0; nv], vec![usize::MAX; nv]);
-        let mut clock = 0;
-        for root in 0..nv {
-            if tin[root] != u32::MAX {
+
+        let mut entry_time = vec![NOT_VISITED; n_vert];
+        let mut exit_time = vec![0; n_vert];
+        // `edge_to_parent[v] == e` if `e` is the edge going from `u` down to `v` in the tree.
+        let mut edge_to_parent = vec![NO_PARENT; n_vert];
+        let mut clock = 0u32;
+
+        // Ensure all vertices are visited; the tree might not be connected.
+        for root in 0..n_vert {
+            if entry_time[root] != NOT_VISITED {
                 continue;
             }
-            tin[root] = clock;
+            entry_time[root] = clock;
             clock += 1;
-            let mut stack = vec![(root, 0)];
-            while let Some(&(v, i)) = stack.last() {
-                match adj[v].get(i) {
-                    Some(&(w, e)) => {
-                        stack.last_mut().unwrap().1 += 1;
-                        if e != parent_edge[v] {
-                            (tin[w], parent_edge[w]) = (clock, e);
-                            clock += 1;
-                            stack.push((w, 0));
-                        }
-                    }
-                    None => {
-                        tout[v] = clock;
-                        stack.pop();
-                    }
+
+            // Stack-based DFS. `path` holds the vertices from the root down to the current vertex,
+            // each with the index of its next neighbour to look at. Since the vertex degree of the
+            // tree is arbitrary, the index goes up until we've visited all neighbors.
+            let mut path = vec![(root, 0)];
+            while let Some(current) = path.last_mut() {
+                let (vertex, neighbour_index) = *current;
+                current.1 += 1; // We've visited this one, mark it and continue.
+
+                let Some(&(child, edge)) = tree_neighbours[vertex].get(neighbour_index) else {
+                    // All neighbours are done: leave `vertex`.
+                    exit_time[vertex] = clock;
+                    path.pop();
+                    continue;
+                };
+
+                if edge == edge_to_parent[vertex] {
+                    // This 'neighbor' is actually our parent in the tree. Ignore this. When we've
+                    // visited all neighbors, we'll go back up to our parent through the None path.
+                } else {
+                    entry_time[child] = clock;
+                    clock += 1;
+                    edge_to_parent[child] = edge;
+                    path.push((child, 0));
                 }
             }
         }
 
-        PointTrees {
-            tree,
+        SpanningTreeResult {
+            is_in_spanning_tree,
             lifetime,
-            tin,
-            tout,
-            parent_edge,
+            entry_time,
+            exit_time,
+            edge_to_parent,
         }
     }
 
-    /// Whether `T_p - e + f` is a tree, for a tree edge `e` of `p`: whether `e` is on the tree path
-    /// between the ends of `f`.
-    fn exchangeable(&self, p: &PointTrees, e: usize, f: usize) -> bool {
-        let [a, b] = self.ends(e);
-        let child = if p.parent_edge[a] == e { a } else { b };
-        let below = |w: usize| p.tin[child] <= p.tin[w] && p.tin[w] < p.tout[child];
+    /// The lower end of `tree_edge` in the rooted spanning tree at `p`: the end that is farther
+    /// from the root. It is the vertex that has `tree_edge` as the edge to its parent, and the
+    /// subtree below it is what the tree loses if `tree_edge` is removed.
+    ///
+    /// `tree_edge` must be in the spanning tree at `p`.
+    fn lower_end(&self, p: &SpanningTreeResult, tree_edge: usize) -> usize {
+        debug_assert!(p.is_in_spanning_tree[tree_edge]);
+        let [a, b] = self.ends(tree_edge);
+        if p.edge_to_parent[a] == tree_edge {
+            a
+        } else {
+            b
+        }
+    }
+
+    /// Whether `T_p - e + f` is a tree, for a tree edge `e` of `p`.
+    ///
+    /// Removing `e` cuts the tree into the subtree below `e` and the rest. Adding `f` joins the
+    /// two parts again iff exactly one end of `f` is in that subtree. This is the same as: `e` is
+    /// on the tree path between the ends of `f`.
+    fn exchangeable(&self, p: &SpanningTreeResult, e: usize, f: usize) -> bool {
+        let lower_end = self.lower_end(p, e);
         let [u, v] = self.ends(f);
-        below(u) != below(v)
+        p.is_in_subtree(lower_end, u) != p.is_in_subtree(lower_end, v)
     }
 
     /// The candidate dim-1 interchanges along the grid edge from `p` to `q`, as
     /// `(Swap { i: c, j: b }, lifetime of c at p, lifetime of b at q)`, like [crate::Mars::run_slim].
     /// Empty iff the trees agree.
-    pub fn swaps(&self, p: &PointTrees, q: &PointTrees) -> Vec<(Swap, f64, f64)> {
-        let leaving = |p: &PointTrees, q: &PointTrees| {
-            (0..p.tree.len())
-                .filter(|&e| p.tree[e] && !q.tree[e])
-                .collect::<Vec<_>>()
-        };
-        let (out, inn) = (leaving(p, q), leaving(q, p));
+    pub fn swaps(&self, p: &SpanningTreeResult, q: &SpanningTreeResult) -> Vec<(Swap, f64, f64)> {
+        // The edges on which the two trees differ: `leaving` are in the tree at `p` but not at
+        // `q`, and `entering` are in the tree at `q` but not at `p`.
+        let mut leaving = Vec::new();
+        let mut entering = Vec::new();
+        let in_p_and_q = p.is_in_spanning_tree.iter().zip(&q.is_in_spanning_tree);
+        for (edge, in_tree) in in_p_and_q.enumerate() {
+            match in_tree {
+                (true, false) => leaving.push(edge),
+                (false, true) => entering.push(edge),
+                _ => {}
+            }
+        }
+
         let mut swaps = Vec::new();
-        for &b in &out {
-            for &c in &inn {
+        for &b in &leaving {
+            for &c in &entering {
                 if self.exchangeable(p, b, c) && self.exchangeable(q, c, b) {
                     let swap = Swap {
                         dim: 1,
@@ -196,6 +311,7 @@ impl<'a> SpanningTrees<'a> {
                 }
             }
         }
+
         swaps
     }
 }
