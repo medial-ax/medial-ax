@@ -2,7 +2,8 @@
 
 Things to try in the repo for the journal version ("Mid-sphere Axes: Theory and Two Algorithms"),
 Section 3. Listed roughly in dependency order. Last updated 2026-12-12.
-Checklist view of the open items: https://claude.ai/artifact/4eBhQsdpadJQN9Ap1QS7ni
+Shared checklist, including open design decisions: `tree_todos.md`. The spanning-tree method and
+plan, written for newcomers: `span_plan.md`.
 
 ## 1. Code changes (decided; the paper text already assumes them)
 
@@ -107,6 +108,9 @@ Checklist view of the open items: https://claude.ai/artifact/4eBhQsdpadJQN9Ap1QS
       stored lifetimes equal the vineyard ones.
     - Next: dims 0 and 2, pre-meditations (the slim record holds only two lifetimes), memory for
       large grids (per-point data is kept for every grid point), more shapes and timings.
+    - Dim 0, checked in Python against the cylinder's vineyard output: the 4,241 dim-0 walls are
+      exactly the grid edges whose nearest vertex differs. On the 4,003 walls with one swap, the
+      swap is (i, j) = (nearest at q, nearest at p); 238 walls have more than one swap.
 - [ ] **Unpruned dim-1 walls should have no free boundary.** By the above, they are exactly the
   walls between grid points with different spanning trees. So around every Voronoi edge (dual
   to a Delaunay triangle pqr) there are 0, 2 or 3 reported walls, never 1, except at the
@@ -151,8 +155,8 @@ Checklist view of the open items: https://claude.ai/artifact/4eBhQsdpadJQN9Ap1QS
   `run_vineyards_slim` uses `stack.remove(0)` as a queue (use `VecDeque`); `Mars::run_slim` is
   `todo!()` for regular grids; the `SlimFile` doc comment breaks off; `cargo fmt --check` is not
   clean on `grid.rs`, `lib.rs`, `test.rs`, `main.rs`.
-- [ ] Commit `TODO.md`, `experiments/spanning_tree/` and the spanning-tree code (uncommitted as of
-  2026-12-12).
+- [x] Commit `TODO.md`, `experiments/spanning_tree/` and the spanning-tree code: commit `697773f`
+  on branch `treeture`, pushed 2026-12-12.
 
 - [ ] BCC support is only on `feature/add_bcc_lattice_and_voronoi`, not merged, and the web demo
   is cubic-only. This matters for the paper's code-availability paragraph.
