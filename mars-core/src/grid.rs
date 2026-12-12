@@ -494,6 +494,16 @@ impl VineyardsGridMesh {
         self.points[index.0[0] as usize]
     }
 
+    /// Every grid edge once, as `(a, b)` with `a < b`.
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let ns = self.neighbors.iter().enumerate();
+        ns.flat_map(|(a, ns)| {
+            ns.iter()
+                .map(move |&b| (a, b as usize))
+                .filter(|(a, b)| a < b)
+        })
+    }
+
     /// The supplied dual faces, one per edge that has one.
     pub fn dual_faces(&self) -> &[DualFace] {
         &self.dual_faces

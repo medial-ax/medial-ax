@@ -1,0 +1,181 @@
+  <!-- ============ Herbert's structure ============ -->
+  <section class="part" id="kruskal-tree" aria-labelledby="kt-title">
+    <div class="part-head">
+      <h2 id="kt-title">Herbert's hierarchical structure</h2>
+      <p>At the Nov 13 meeting Herbert noted that union-find can't delete, and suggested a hierarchy: split the MST at its root into a left and a right MST, and recurse. That is the Kruskal tree, also called the merge tree of f<sub>x</sub>. It only matters if we update the tree as x moves; rebuilding at every grid point never deletes.</p>
+    </div>
+
+    <div class="block">
+      <h3>Building it</h3>
+      <div class="cards c4">
+        <div class="card"><p class="tag">Leaves</p><p>The vertices of K.</p></div>
+        <div class="card"><p class="tag">Nodes</p><p>One per tree edge, in the order Kruskal adds them. Its two children are the components it joins, so a node comes later in the filter than everything below it.</p></div>
+        <div class="card"><p class="tag">Root</p><p>The last tree edge. Its two subtrees are the MSTs of their own vertices: Herbert's left and right MSTs.</p></div>
+        <div class="card"><p class="tag">Partners</p><p>At each node, the younger of the two components' oldest vertices dies. That vertex is bth of the node's edge.</p></div>
+      </div>
+    </div>
+
+    <figure class="figure-trees">
+      <div class="trees">
+        <div class="tree-panel">
+          <h4>Start</h4>
+          <p class="order">AB, CD, BC, AD</p>
+          <svg class="kt" viewBox="0 0 260 218" role="img" aria-label="Kruskal tree for the order AB, CD, BC, AD: root BC with children AB over A and B, and CD over C and D. AD is not in the tree; BC is the lowest common ancestor of A and D.">
+            <line class="link" x1="130" y1="37" x2="70" y2="83"/><line class="link" x1="130" y1="37" x2="190" y2="83"/>
+            <line class="link" x1="70" y1="105" x2="40" y2="151"/><line class="link" x1="70" y1="105" x2="100" y2="151"/>
+            <line class="link" x1="190" y1="105" x2="160" y2="151"/><line class="link" x1="190" y1="105" x2="220" y2="151"/>
+            <g class="node hl"><rect x="108" y="15" width="44" height="22" rx="6"/><text x="130" y="26" text-anchor="middle" dominant-baseline="central">BC</text></g>
+            <text class="note" x="158" y="26" dominant-baseline="central">LCA(A, D)</text>
+            <g class="node"><rect x="48" y="83" width="44" height="22" rx="6"/><text x="70" y="94" text-anchor="middle" dominant-baseline="central">AB</text></g>
+            <g class="node"><rect x="168" y="83" width="44" height="22" rx="6"/><text x="190" y="94" text-anchor="middle" dominant-baseline="central">CD</text></g>
+            <g class="leaf"><circle cx="40" cy="162" r="11"/><text x="40" y="162" text-anchor="middle" dominant-baseline="central">A</text></g>
+            <g class="leaf"><circle cx="100" cy="162" r="11"/><text x="100" y="162" text-anchor="middle" dominant-baseline="central">B</text></g>
+            <g class="leaf"><circle cx="160" cy="162" r="11"/><text x="160" y="162" text-anchor="middle" dominant-baseline="central">C</text></g>
+            <g class="leaf"><circle cx="220" cy="162" r="11"/><text x="220" y="162" text-anchor="middle" dominant-baseline="central">D</text></g>
+            <path class="loop" d="M40,173 Q130,212 220,173"/><text class="loop-label" x="130" y="209" text-anchor="middle">AD</text>
+          </svg>
+          <p>AD closes the loop A–B–C–D. The latest tree edge on that loop is BC, the lowest common ancestor of A and D.</p>
+        </div>
+        <div class="tree-panel">
+          <h4>Swap BC and AD</h4>
+          <p class="order">AB, CD, AD, BC</p>
+          <svg class="kt" viewBox="0 0 260 218" role="img" aria-label="After swapping BC and AD: the same shape with the root renamed AD. BC is no longer in the tree.">
+            <line class="link" x1="130" y1="37" x2="70" y2="83"/><line class="link" x1="130" y1="37" x2="190" y2="83"/>
+            <line class="link" x1="70" y1="105" x2="40" y2="151"/><line class="link" x1="70" y1="105" x2="100" y2="151"/>
+            <line class="link" x1="190" y1="105" x2="160" y2="151"/><line class="link" x1="190" y1="105" x2="220" y2="151"/>
+            <g class="node hl"><rect x="108" y="15" width="44" height="22" rx="6"/><text x="130" y="26" text-anchor="middle" dominant-baseline="central">AD</text></g>
+            <text class="note" x="158" y="26" dominant-baseline="central">was BC</text>
+            <g class="node"><rect x="48" y="83" width="44" height="22" rx="6"/><text x="70" y="94" text-anchor="middle" dominant-baseline="central">AB</text></g>
+            <g class="node"><rect x="168" y="83" width="44" height="22" rx="6"/><text x="190" y="94" text-anchor="middle" dominant-baseline="central">CD</text></g>
+            <g class="leaf"><circle cx="40" cy="162" r="11"/><text x="40" y="162" text-anchor="middle" dominant-baseline="central">A</text></g>
+            <g class="leaf"><circle cx="100" cy="162" r="11"/><text x="100" y="162" text-anchor="middle" dominant-baseline="central">B</text></g>
+            <g class="leaf"><circle cx="160" cy="162" r="11"/><text x="160" y="162" text-anchor="middle" dominant-baseline="central">C</text></g>
+            <g class="leaf"><circle cx="220" cy="162" r="11"/><text x="220" y="162" text-anchor="middle" dominant-baseline="central">D</text></g>
+            <path class="loop" d="M100,173 Q130,198 160,173"/><text class="loop-label" x="130" y="202" text-anchor="middle">BC</text>
+          </svg>
+          <p>AD now arrives while A and D are still apart, so it takes BC's place, and BC closes a loop instead. Same shape, one node renamed: a Faustian interchange.</p>
+        </div>
+        <div class="tree-panel">
+          <h4>Or swap CD and BC</h4>
+          <p class="order">AB, BC, CD, AD</p>
+          <svg class="kt" viewBox="0 0 260 218" role="img" aria-label="After swapping CD and BC instead: root CD with children BC and D; BC has children AB and C. CD moved from below BC to above it.">
+            <line class="link" x1="165" y1="37" x2="110" y2="60"/><line class="link" x1="165" y1="37" x2="220" y2="151"/>
+            <line class="link" x1="110" y1="82" x2="70" y2="105"/><line class="link" x1="110" y1="82" x2="160" y2="151"/>
+            <line class="link" x1="70" y1="127" x2="40" y2="151"/><line class="link" x1="70" y1="127" x2="100" y2="151"/>
+            <text class="note" x="137" y="26" text-anchor="end" dominant-baseline="central">now on top</text>
+            <g class="node hl"><rect x="143" y="15" width="44" height="22" rx="6"/><text x="165" y="26" text-anchor="middle" dominant-baseline="central">CD</text></g>
+            <g class="node hl"><rect x="88" y="60" width="44" height="22" rx="6"/><text x="110" y="71" text-anchor="middle" dominant-baseline="central">BC</text></g>
+            <g class="node"><rect x="48" y="105" width="44" height="22" rx="6"/><text x="70" y="116" text-anchor="middle" dominant-baseline="central">AB</text></g>
+            <g class="leaf"><circle cx="40" cy="162" r="11"/><text x="40" y="162" text-anchor="middle" dominant-baseline="central">A</text></g>
+            <g class="leaf"><circle cx="100" cy="162" r="11"/><text x="100" y="162" text-anchor="middle" dominant-baseline="central">B</text></g>
+            <g class="leaf"><circle cx="160" cy="162" r="11"/><text x="160" y="162" text-anchor="middle" dominant-baseline="central">C</text></g>
+            <g class="leaf"><circle cx="220" cy="162" r="11"/><text x="220" y="162" text-anchor="middle" dominant-baseline="central">D</text></g>
+            <path class="loop" d="M40,173 Q130,212 220,173"/><text class="loop-label" x="130" y="209" text-anchor="middle">AD</text>
+          </svg>
+          <p>Both stay in the tree, but CD was below BC and is now above it: a rotation. No edge changes type, yet the tree has to be updated.</p>
+        </div>
+      </div>
+      <figcaption>The Kruskal tree of a four-cycle A–B–C–D–A under three edge orders. Boxes are tree edges, circles are vertices, and the dashed arc is the edge not in the tree. Blue marks what changed from the start.</figcaption>
+    </figure>
+
+    <div class="block">
+      <h3>The two properties</h3>
+      <div class="cards c2">
+        <div class="card">
+          <p class="tag">Property 1</p>
+          <h4>The latest edge on a tree path is a lowest common ancestor</h4>
+          <p>Take two vertices u and v. They sit in different subtrees until their lowest common ancestor joins them, so that node is the edge that first connects them. Every other edge on the tree path from u to v lies inside one of its two subtrees, so it came earlier.</p>
+          <p><strong>What it gives us:</strong> a non-tree edge c comes after every tree edge of the loop it closes, and can only enter the tree by overtaking the latest of them, LCA(c). So a swap is a Faustian interchange iff c overtakes LCA(c). That is one ancestor query instead of a matrix update.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Property 2</p>
+          <h4>A Faustian interchange only renames a node</h4>
+          <p>When c overtakes b = LCA(c), c arrives while its endpoints are still in b's two subtrees, so c joins exactly those two components. b, arriving next, closes a loop instead. Every other merge happens as before.</p>
+          <p><strong>What it gives us:</strong> the shape stays and node b is renamed c. The younger vertex dying there is the same a, so the pair (a, b) becomes (a, c), as in the paper's picture of an interchange.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="block">
+      <h3>What each swap does to the tree</h3>
+      <div class="tablewrap">
+        <table class="texttable compare">
+          <thead><tr><th scope="col">Swap (earlier, later)</th><th scope="col">Effect on the Kruskal tree</th><th scope="col">Vineyard case</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">non-tree, non-tree</th><td>nothing</td><td>birth, birth</td></tr>
+            <tr><th scope="row">non-tree, tree</th><td>nothing</td><td>birth, death</td></tr>
+            <tr><th scope="row">tree b, non-tree c, b = LCA(c)</th><td>rename b as c: a Faustian interchange</td><td>death, birth, with a column addition</td></tr>
+            <tr><th scope="row">tree, non-tree, otherwise</th><td>nothing</td><td>death, birth, without one</td></tr>
+            <tr><th scope="row">tree, tree, parent and child</th><td>rotation; 0-dim partners may switch</td><td>death, death</td></tr>
+            <tr><th scope="row">tree, tree, otherwise</th><td>nothing</td><td>death, death</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>All six cases held in a fresh check of 6,000 random swaps. Two non-tree edges can still change the dual tree, which tracks dth; by the same argument applied to the dual graph, that is a rotation there.</p>
+    </div>
+
+    <div class="block">
+      <h3>Rotations, and why their number matters</h3>
+      <div class="cards c3">
+        <div class="card">
+          <p class="tag">What a rotation is</p>
+          <h4>Two linked tree edges trade places</h4>
+          <p>A tree edge and the node directly above it swap in the filter, as CD and BC do in the third panel. Both stay in the tree and no wall appears, but the hierarchy changes, and 0-dim partners can switch (in 284 of 1,251 checked rotations).</p>
+        </div>
+        <div class="card">
+          <p class="tag">Why the count matters</p>
+          <h4>It is the work of following x</h4>
+          <p>Updating the tree as x moves takes one step per Faustian interchange plus one per rotation. Few rotations would make that cheap. Many would make it as busy as the swaps it is meant to avoid.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Measured on the cylinder</p>
+          <h4 class="figure">≈ 2,100 per segment</h4>
+          <p>Against about 23 Faustian interchanges, over 12 segments followed continuously. 79% of the 2,300 bisector crossings per segment rotate the tree.</p>
+        </div>
+      </div>
+      <p>Why so many: the tree is nearly a chain, with a median depth of 349 for 350 vertices. The sublevel set of a distance function grows as one component that takes in one vertex at a time, so consecutive links of the chain are vertices that join one after the other. Whenever x crosses the bisector of two such vertices, their links swap, and that is a rotation.</p>
+    </div>
+
+    <div class="block">
+      <h3>In what order we would do things</h3>
+      <div class="cards c2">
+        <div class="card">
+          <p class="tag">Plan A · build this first</p>
+          <h4>Rebuild at every grid point</h4>
+          <ol>
+            <li>Order the filter at x: sort the vertices by f<sub>x</sub>, and place each edge and triangle by its last vertex.</li>
+            <li>Kruskal with union-find gives the tree T<sub>x</sub> and bth of every tree edge.</li>
+            <li>Union-find on the dual graph, in reverse order, gives dth of every loop-giving edge.</li>
+            <li>One depth-first search of T<sub>x</sub> makes path tests O(1).</li>
+            <li>For each segment pq whose ends are both done: compare T<sub>p</sub> and T<sub>q</sub>, test the candidate pairs, prune, and decide the wall.</li>
+            <li>Free a grid point once all its segments are done.</li>
+          </ol>
+          <p>Nothing is deleted, so union-find is enough and the hierarchy isn't needed.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Plan B · follow x</p>
+          <h4>Update the trees along each segment</h4>
+          <ol>
+            <li>At p, build the Kruskal tree of K, and the one of the dual graph in reverse order.</li>
+            <li>Compute when pq crosses each bisector of two vertices, and sort these times. The filter changes only there.</li>
+            <li>At each crossing, apply the swaps it causes, using the table above. For a Faustian interchange, rename the node and record (b, c) with its meditations at that x. For a parent and child, rotate. Skip the rest.</li>
+            <li>At q, report the wall iff some recorded interchange survives pruning.</li>
+          </ol>
+          <p>This is where deletion matters; link-cut or top trees would keep the queries fast on a deep chain.</p>
+        </div>
+      </div>
+      <div class="cards c2">
+        <div class="card">
+          <p class="tag">Cost</p>
+          <h4>Plan A wins</h4>
+          <p>Plan B handles about 2,300 crossings and 2,100 rotations per segment. Plan A pays one sort and two passes per grid point. Following x does at least as much work as rebuilding.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Exactness</p>
+          <h4>Plan B's real advantage</h4>
+          <p>It finds the interchanges where x actually meets them, and measures meditations at that point, as DGMM defines them. Worth it as a reference, not for speed.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+

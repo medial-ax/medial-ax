@@ -3,6 +3,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use mars_core::{
     complex::{Complex, Pos},
     grid::{write_face, GridReport, Index, VineyardsGridMesh},
+    spanning_tree::SpanningTrees,
     stats::{MarsMem, ReductionMem},
     Grid, Mars, PruningParam, Swap,
 };
@@ -100,6 +101,12 @@ struct RunArgs {
 
     #[arg(short, long, help = "Don't include matrices in the output.")]
     slim: bool,
+
+    #[arg(
+        long,
+        help = "Find the dim-1 walls with the spanning-tree test instead of vineyards. Writes a --slim state file; dimensions 0 and 2 are left empty."
+    )]
+    trees: bool,
 }
 
 #[derive(Debug, Args)]
@@ -591,16 +598,78 @@ fn print_prune_config() -> Result<()> {
 }
 
 impl RunArgs {
+    /// Read the complex and the grid.
+    fn load(&self) -> Result<(Complex, VineyardsGridMesh)> {
+        let complex = Complex::read_from_obj_path(&self.obj_path)
+            .map_err(|e| anyhow!(e))
+            .context("failed to read complex")?;
+        let (mesh_grid, _report) = load_grid(&self.mesh_path, self.dual_path.as_deref())?;
+        Ok((complex, mesh_grid))
+    }
+
+    /// Write the state to the output path, or to stdout.
+    fn write(&self, output: &impl serde::Serialize) -> Result<()> {
+        let output_bytes = rmp_serde::to_vec(output)?;
+        if let Some(ref path) = self.output_path {
+            let mut f = std::fs::File::create(path).context("create output file")?;
+            f.write_all(&output_bytes).context("write to output file")?;
+            info!("Wrote output to {}", path.display());
+        } else {
+            std::io::stdout()
+                .write_all(&output_bytes)
+                .context("write to stdout")?;
+            info!("Wrote output to stdout");
+        }
+        Ok(())
+    }
+
+    fn run_trees(&self) -> Result<()> {
+        if self.prune.is_some() {
+            bail!(
+                "Cannot prune and --trees at the same time; prune the output with `prune --slim`"
+            );
+        }
+        let (complex, grid) = self.load()?;
+        let st = SpanningTrees::new(&complex).map_err(|e| anyhow!(e))?;
+
+        use rayon::prelude::*;
+        let start = std::time::Instant::now();
+        let points: Vec<_> = grid.points.par_iter().map(|&x| st.at(x)).collect();
+        info!(
+            "spanning trees at {} grid points in {:.3?}",
+            points.len(),
+            start.elapsed()
+        );
+        let edges: Vec<_> = grid.edges().collect();
+        let dim1: Vec<_> = edges
+            .par_iter()
+            .map(|&(a, b)| {
+                let swaps = st.swaps(&points[a], &points[b]);
+                (Index::fake(a as isize), Index::fake(b as isize), swaps)
+            })
+            .collect();
+        let walls = dim1.iter().filter(|s| !s.2.is_empty()).count();
+        info!(
+            "{} of {} grid edges are dim-1 walls; {:.3?} in all",
+            walls,
+            edges.len(),
+            start.elapsed()
+        );
+        warn!("--trees computes dimension 1 only; dimensions 0 and 2 are left empty");
+
+        let mars = Mars {
+            complex: Some(complex),
+            grid: Some(Grid::Mesh(grid)),
+        };
+        let output: SlimFile = ([Vec::new(), dim1, Vec::new()], mars);
+        self.write(&output)
+    }
+
     fn run_slim(&self) -> Result<()> {
         if self.prune.is_some() {
             bail!("Cannot prune and --slim at the same time");
         }
-        let complex = Complex::read_from_obj_path(&self.obj_path)
-            .map_err(|e| anyhow!(e))
-            .context("failed to read complex")?;
-
-        let (mesh_grid, _report) = load_grid(&self.mesh_path, self.dual_path.as_deref())?;
-
+        let (complex, mesh_grid) = self.load()?;
         let mars = mars_core::Mars {
             complex: Some(complex),
             grid: Some(mars_core::Grid::Mesh(mesh_grid)),
@@ -640,34 +709,19 @@ impl RunArgs {
         }
 
         let output: SlimFile = (joined, mars);
-
-        let output_bytes = rmp_serde::to_vec(&output)?;
-
-        if let Some(ref path) = self.output_path {
-            let mut f = std::fs::File::create(path).context("create output file")?;
-            f.write_all(&output_bytes).context("write to output file")?;
-            info!("Wrote output to {}", path.display());
-        } else {
-            std::io::stdout()
-                .write_all(&output_bytes)
-                .context("write to stdout")?;
-            info!("Wrote output to stdout");
-        }
-
-        Ok(())
+        self.write(&output)
     }
 }
 
 fn run(args: &RunArgs) -> Result<()> {
+    if args.trees {
+        return args.run_trees();
+    }
     if args.slim {
         return args.run_slim();
     }
 
-    let complex = Complex::read_from_obj_path(&args.obj_path)
-        .map_err(|e| anyhow!(e))
-        .context("failed to read complex")?;
-
-    let (mesh_grid, _report) = load_grid(&args.mesh_path, args.dual_path.as_deref())?;
+    let (complex, mesh_grid) = args.load()?;
 
     let mars = mars_core::Mars {
         complex: Some(complex),
@@ -751,21 +805,7 @@ fn run(args: &RunArgs) -> Result<()> {
     }
 
     info!("Write output");
-    let output = (mars, vin);
-    let output_bytes = rmp_serde::to_vec(&output)?;
-
-    if let Some(ref path) = args.output_path {
-        let mut f = std::fs::File::create(path).context("create output file")?;
-        f.write_all(&output_bytes).context("write to output file")?;
-        info!("Wrote output to {}", path.display());
-    } else {
-        std::io::stdout()
-            .write_all(&output_bytes)
-            .context("write to stdout")?;
-        info!("Wrote output to stdout");
-    }
-
-    Ok(())
+    args.write(&(mars, vin))
 }
 
 fn main() -> Result<()> {

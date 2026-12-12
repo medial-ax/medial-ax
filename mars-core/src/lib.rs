@@ -16,6 +16,7 @@ pub mod grid;
 pub mod json;
 pub mod permutation;
 pub mod sneaky_matrix;
+pub mod spanning_tree;
 pub mod stats;
 #[cfg(test)]
 pub mod test;
