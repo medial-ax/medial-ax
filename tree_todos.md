@@ -53,6 +53,10 @@ should decide them together.
 - [ ] **Non-manifold complexes are refused.** The dual union-find needs every edge in one or two
   triangles; otherwise the run stops with an error. Decide: fall back to vineyards for such
   complexes, or require 2-manifolds.
+  - Note (12 Dec): only the *lifetimes* need the 2-manifold. Kruskal and the wall test of
+    `span_plan.md` §3.2 use the graph (X, E) alone, so `--trees` could emit correct unpruned walls
+    for any complex and fall back to vineyards only where pruning needs `dth`. That is a third
+    option, and it keeps the tool from being strictly less capable than before.
 - [ ] **Changes to existing code.** `run`, `run --slim` and `run --trees` now share two helpers in
   `mars-cli/src/main.rs` (`load` reads the complex and the grid; `write` writes the state file),
   replacing duplicated code; the cylinder's vineyard output is unchanged. `VineyardsGridMesh::edges()`
@@ -61,7 +65,11 @@ should decide them together.
   afterwards with `prune --slim`). Decide: keep the flag, make it a subcommand, or make trees the
   default for 2-manifolds.
 - [ ] **Which list is the master copy.** This file, `TODO.md` and the Claude doc overlap. Decide
-  which one we keep up to date.
+  which one we keep up to date. Two more docs arrived on 12 December, both about the papers rather
+  than the code: `paper-summaries.md` (both papers section by section, plus a list of things the
+  journal rewrite has to deal with) and `mid-sphere-intuition.md` with `tube-example.svg` (the
+  worked elliptical-tube example: why the index-1 axis is the saddle one, and the bridge to the
+  spanning tree).
 
 ## Spanning-tree implementation: next steps
 

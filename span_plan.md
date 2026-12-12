@@ -84,6 +84,13 @@ max(Pre_p, Pre_q) >= eps and max(Post_p, Post_q) >= eps. A wall is kept iff at l
 interchanges survives. The thresholds are per dimension, in a JSON file such as
 `examples/prune_cylinder.txt`.
 
+What the two meditations mean geometrically, worked through on an elliptical tube, is in
+`mid-sphere-intuition.md` section 3: Pre measures whether the two contact regions are genuinely
+separate before the first saddle closes them up, Post whether the loop born at the second saddle
+encircles anything. Note that the paper writes equations (1) and (2) in unsquared distance while
+f_x is the squared distance and the code is squared throughout; that is unresolved
+(`paper-summaries.md` section 4.3).
+
 ## 2. The idea
 
 Whether an edge gives death depends only on which edges come before it, and the death-giving edges
@@ -404,7 +411,10 @@ The open design decisions behind several of these steps are listed in `tree_todo
 - Implement the free-boundary check of section 3.2 on an unpruned output: never exactly one wall
   around a Voronoi edge.
 - *Done when:* a timing table over several sizes exists, and the walls match vineyards on every
-  shape where vineyards finish.
+  shape where vineyards finish. Compare the **pruned** walls too, not only the unpruned ones: the
+  wall test is exact (section 3.2) but the pair rule is a choice (section 3.4), and pruning acts on
+  the pairs. The 136 = 136 agreement on the cylinder is evidence, not proof; a closed surface and a
+  second grid spacing are the cases that could diverge without the unpruned counts warning us.
 
 **Step 4. Integrate.**
 - Decide how trees are invoked: a flag, a subcommand, or the default for 2-manifolds.
