@@ -99,6 +99,14 @@ mars-cli run complex.obj -m grid.obj -s -o complex_out.txt
 ```
 Note that you can just run the last two lines if you want to reprune with different parameters and didn't change the complex or grid.
 
+#### the mid-sphere axis in one step: `mars-trees`
+If you only need the mid-sphere axis (dimension 1) and the complex is a 2-manifold (possibly with boundary), `mars-trees` does the three steps above in one command and is much faster, because it uses the spanning-tree method instead of vineyards. It takes the same inputs as `mars-cli run`, takes the pruning parameters as options, and writes the `.obj` directly:
+
+```sh
+mars-trees complex.obj -m grid.obj -o complex_ma1.obj --euclidean 0.3 --persistence 0.001
+```
+(from the repository: `cargo run --release --bin mars-trees -- ...`). There is no state file and no separate prune step; to try other pruning parameters, run it again. The log shows how many candidates each pruning rule removed. `mars-trees --help` explains the rules, and the full description is in the module documentation of `mars-core/src/spanning_tree/pruning.rs`. Note two differences from the pruning file of `mars-cli`: `--euclidean` is a distance, not a squared distance (use the square root of `euclidean_distance`), and the persistence rule also looks at the pre-meditations (pass `--pre-persistence 0` for the `mars-cli` behaviour).
+
 Before a long run, `mars-cli grid-check grid.obj` reads the grid the same way `run` does and prints what it found: points, edges, the degree histogram and, if a dual is present, how many dual faces were linked to grid edges, how many were dropped as outer walls, and whether any edge is missing a face. If the dual lives in a separate file, pass it with `-d dual.obj` to both `grid-check` and `run`.
 
 An example pruning file ```prune_settings.txt``` could look like this: 

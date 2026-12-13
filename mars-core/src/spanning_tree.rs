@@ -4,11 +4,19 @@
 //! minimum spanning tree of the complex. A grid edge `(p, q)` carries a Faustian interchange of
 //! edges iff the trees at `p` and `q` differ.
 //!
-//! For pruning, each grid edge reports the pairs `(c, b)`, `b` leaving the tree and `c` entering,
-//! for which both `T_p - b + c` and `T_q - c + b` are trees (a symmetric exchange), together with
-//! the lifetime of the cycle born at `c` at `p` and at `b` at `q`. Those lifetimes come from
-//! union-find on the dual graph (the triangles) in reverse filter order, which needs a 2-manifold,
-//! possibly with boundary.
+//! For pruning, each grid edge reports its candidate interchanges: the pairs `(b, c)`, `b` leaving
+//! the tree and `c` entering, for which both `T_p - b + c` and `T_q - c + b` are trees (a symmetric
+//! exchange). Each comes with four numbers, the meditations (see [Interchange]):
+//!
+//! - the post-meditations, the lifetime of the cycle born at `c` at `p` and at `b` at `q`. They
+//!   come from union-find on the dual graph (the triangles) in reverse filter order, which needs a
+//!   2-manifold, possibly with boundary.
+//! - the pre-meditations, the lifetime of the component that `b` kills at `p` and that `c` kills
+//!   at `q`. They come from the elder rule in Kruskal's algorithm.
+//!
+//! [pruning] decides which candidate interchanges count, and so which grid edges are walls.
+
+pub mod pruning;
 
 use crate::{
     complex::{Complex, Pos},
@@ -29,9 +37,14 @@ pub struct SpanningTrees<'a> {
 pub struct SpanningTreeResult {
     /// Whether each edge is in the spanning tree (gives death).
     is_in_spanning_tree: Vec<bool>,
-    /// For each birth-giving edge, the lifetime of its cycle in squared distances, as
-    /// [crate::Reduction::persistence] gives it (infinite for an essential cycle).
-    lifetime: Vec<f64>,
+    /// For each tree (death-giving) edge, the lifetime of the component that it kills, in squared
+    /// distances: `f(edge) - f(a)`, where `a` is the vertex that gave birth to that component.
+    /// NaN for the other edges.
+    pre_meditation: Vec<f64>,
+    /// For each non-tree (birth-giving) edge, the lifetime of its cycle in squared distances, as
+    /// [crate::Reduction::persistence] gives it (infinite for an essential cycle): `f(d) - f(edge)`,
+    /// where `d` is the triangle that kills the cycle. Infinite also for the tree edges.
+    post_meditation: Vec<f64>,
     /// For every vertex, the time at which the depth-first search of the tree entered it and
     /// the time at which it left it; see [Self::is_in_subtree]. The tree is a forest if the
     /// complex is not connected.
@@ -80,18 +93,6 @@ impl UnionFind {
             a = self.parent[a];
         }
         a
-    }
-
-    /// Joins the sets of `a` and `b`. Returns `true` if they were disconnected before, and `false`
-    /// if they were already in the same set.
-    fn union(&mut self, a: usize, b: usize) -> bool {
-        let a = self.find(a);
-        let b = self.find(b);
-        if a == b {
-            return false;
-        }
-        self.parent[a] = b;
-        true
     }
 
     /// Joins the sets of `a` and `b` by the elder rule: the root with the larger `age` stays the
@@ -157,16 +158,27 @@ impl<'a> SpanningTrees<'a> {
     /// The spanning tree, the lifetimes and the tree's DFS times at the point `x`.
     pub fn at(&self, x: Pos) -> SpanningTreeResult {
         let (vert_dist, edge_dist, tria_dist) = self.complex.distances_to(x);
-        let (_, e_perm, t_perm) = compute_permutations(self.complex, x);
+        let (v_perm, e_perm, t_perm) = compute_permutations(self.complex, x);
         let (n_vert, n_edge, n_tria) = (vert_dist.len(), edge_dist.len(), tria_dist.len());
         let edges_in_order = (0..n_edge as CI).map(|k| e_perm.map(k) as usize);
 
-        // An edge is in the tree iff it joins two components. It then gives death.
+        // Kruskal: an edge is in the tree iff it joins two components. It then gives death.
+        //
+        // The root of a component is its earliest vertex in the filter, the one that gave birth
+        // to it. When an edge joins two components, the one whose root comes later dies (the
+        // elder rule), and the pre-meditation of the edge is the lifetime of that component.
+        // `union_elder` keeps the root with the larger age, so the age of a vertex is its filter
+        // position, reversed.
+        let age = |v: usize| std::cmp::Reverse(v_perm.inv(v as CI));
         let mut components = UnionFind::new(n_vert);
         let mut is_in_spanning_tree = vec![false; n_edge];
+        let mut pre_meditation = vec![f64::NAN; n_edge];
         for e in edges_in_order.clone() {
             let [u, v] = self.ends(e);
-            is_in_spanning_tree[e] = components.union(u, v);
+            if let Some(killed) = components.union_elder(u, v, age) {
+                is_in_spanning_tree[e] = true;
+                pre_meditation[e] = edge_dist[e] - vert_dist[killed];
+            }
         }
 
         // Union-find on the dual graph, edges in reverse filter order. The sets are the patches
@@ -182,11 +194,11 @@ impl<'a> SpanningTrees<'a> {
             }
         };
         let mut patches = UnionFind::new(n_tria + 1);
-        let mut lifetime = vec![f64::INFINITY; n_edge];
+        let mut post_meditation = vec![f64::INFINITY; n_edge];
         for e in edges_in_order.rev() {
             let [s, t] = self.edge_to_triangles[e];
             if let Some(killer) = patches.union_elder(s, t, filter_position) {
-                lifetime[e] = tria_dist[killer] - edge_dist[e];
+                post_meditation[e] = tria_dist[killer] - edge_dist[e];
             }
         }
 
@@ -248,7 +260,8 @@ impl<'a> SpanningTrees<'a> {
 
         SpanningTreeResult {
             is_in_spanning_tree,
-            lifetime,
+            pre_meditation,
+            post_meditation,
             entry_time,
             exit_time,
             edge_to_parent,
@@ -281,10 +294,9 @@ impl<'a> SpanningTrees<'a> {
         p.is_in_subtree(lower_end, u) != p.is_in_subtree(lower_end, v)
     }
 
-    /// The candidate dim-1 interchanges along the grid edge from `p` to `q`, as
-    /// `(Swap { i: c, j: b }, lifetime of c at p, lifetime of b at q)`, like [crate::Mars::run_slim].
-    /// Empty iff the trees agree.
-    pub fn swaps(&self, p: &SpanningTreeResult, q: &SpanningTreeResult) -> Vec<(Swap, f64, f64)> {
+    /// The candidate dim-1 interchanges along the grid edge from `p` to `q`, before any pruning.
+    /// Empty iff the trees agree, that is, iff the grid edge is not a wall of the unpruned axis.
+    pub fn interchanges(&self, p: &SpanningTreeResult, q: &SpanningTreeResult) -> Vec<Interchange> {
         // The edges on which the two trees differ: `leaving` are in the tree at `p` but not at
         // `q`, and `entering` are in the tree at `q` but not at `p`.
         let mut leaving = Vec::new();
@@ -298,21 +310,65 @@ impl<'a> SpanningTrees<'a> {
             }
         }
 
-        let mut swaps = Vec::new();
+        let mut interchanges = Vec::new();
         for &b in &leaving {
             for &c in &entering {
                 if self.exchangeable(p, b, c) && self.exchangeable(q, c, b) {
-                    let swap = Swap {
-                        dim: 1,
-                        i: c as CI,
-                        j: b as CI,
-                    };
-                    swaps.push((swap, p.lifetime[c], q.lifetime[b]));
+                    interchanges.push(Interchange {
+                        b,
+                        c,
+                        pre_p: p.pre_meditation[b],
+                        pre_q: q.pre_meditation[c],
+                        post_p: p.post_meditation[c],
+                        post_q: q.post_meditation[b],
+                    });
                 }
             }
         }
+        interchanges
+    }
 
-        swaps
+    /// [Self::interchanges] in the format of [crate::Mars::run_slim]:
+    /// `(Swap { i: c, j: b }, lifetime of c at p, lifetime of b at q)`.
+    pub fn swaps(&self, p: &SpanningTreeResult, q: &SpanningTreeResult) -> Vec<(Swap, f64, f64)> {
+        let interchanges = self.interchanges(p, q);
+        interchanges.iter().map(Interchange::to_slim).collect()
+    }
+}
+
+/// A candidate Faustian interchange of two edges of the complex along a grid edge from `p` to `q`.
+///
+/// `b` gives death at `p` and birth at `q`; `c` gives birth at `p` and death at `q`. The four
+/// meditations say how long-lived the features are that the two edges are paired with, in squared
+/// distances (the units of the filter `f_x = |. - x|^2`):
+///
+/// | | at `p` | at `q` |
+/// | --- | --- | --- |
+/// | pre: lifetime of the component that the edge kills | `pre_p = f_p(b) - f_p(bth b)` | `pre_q = f_q(c) - f_q(bth c)` |
+/// | post: lifetime of the cycle born at the edge | `post_p = f_p(dth c) - f_p(c)` | `post_q = f_q(dth b) - f_q(b)` |
+///
+/// The pre-meditations are finite. A post-meditation is infinite if the cycle is never filled.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Interchange {
+    /// The edge of the complex that leaves the spanning tree.
+    pub b: usize,
+    /// The edge of the complex that enters the spanning tree.
+    pub c: usize,
+    pub pre_p: f64,
+    pub pre_q: f64,
+    pub post_p: f64,
+    pub post_q: f64,
+}
+
+impl Interchange {
+    /// The record of a `--slim` state file. It has no room for the pre-meditations.
+    pub fn to_slim(&self) -> (Swap, f64, f64) {
+        let swap = Swap {
+            dim: 1,
+            i: self.c as CI,
+            j: self.b as CI,
+        };
+        (swap, self.post_p, self.post_q)
     }
 }
 
@@ -321,6 +377,7 @@ mod tests {
     use super::*;
     use crate::{
         grid::VineyardsGridMesh,
+        reduce_from_scratch,
         test::{block_to_obj, lattice_block, test_complex_cube, Lattice, ObjOptions},
         Grid, Mars,
     };
@@ -353,8 +410,8 @@ mod tests {
             let (a, b) = (a.0[0] as usize, b.0[0] as usize);
             for (s, from, to) in swaps {
                 let got = (
-                    points[a].lifetime[s.i as usize],
-                    points[b].lifetime[s.j as usize],
+                    points[a].post_meditation[s.i as usize],
+                    points[b].post_meditation[s.j as usize],
                 );
                 assert_eq!(got, (*from, *to), "{s:?} on grid edge ({a}, {b})");
                 lifetimes += 1;
@@ -368,5 +425,27 @@ mod tests {
         }
         assert!(lifetimes > 0 && !walls_v.is_empty());
         assert_eq!(walls_t, walls_v);
+    }
+
+    /// The pre-meditation of every tree edge equals the lifetime that the matrix reduction gives
+    /// to the vertex that the edge kills.
+    #[test]
+    fn pre_meditations_match_reduction_on_cube() {
+        let complex = test_complex_cube();
+        let st = SpanningTrees::new(&complex).unwrap();
+        for x in [Pos([0.0137, -0.0129, 0.0071]), Pos([0.41, 0.23, -0.37])] {
+            let point = st.at(x);
+            let reduction = reduce_from_scratch(&complex, x, false);
+            let mut checked = 0;
+            // One bar for every vertex but the first in the filter, whose component never dies.
+            for pair in reduction.barcode(&complex, 0) {
+                let killer = pair.death.expect("every other component dies").1 as usize;
+                assert!(point.is_in_spanning_tree[killer]);
+                assert_eq!(point.pre_meditation[killer], pair.lifetime());
+                checked += 1;
+            }
+            let tree_edges = point.is_in_spanning_tree.iter().filter(|&&t| t).count();
+            assert_eq!(checked, tree_edges);
+        }
     }
 }

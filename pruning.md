@@ -1,6 +1,30 @@
 # Pruning with the spanning-tree method: options
 
-Written 2026-12-12. Status: ideas only. Nothing here is implemented and nothing is decided.
+Written 2026-12-12. Updated 2026-12-13: option B is implemented as a separate binary, see
+"Status" below. Sections 1 to 7 are the notes from before that and are kept as background.
+
+## Status (2026-12-13)
+
+- **`mars-trees`** (`mars-cli/src/bin/mars-trees.rs`) is option B as an all-in-one command: complex
+  and grid in, pruned mid-sphere axis `.obj` out. `mars-cli` is unchanged, including `run --trees`
+  (the unpruned dump that `compare_slim.py` needs) and `prune --slim`.
+- **The rules and their documentation** are in `mars-core/src/spanning_tree/pruning.rs`. The module
+  comment is the reference text. The per-pair test is `Pruning::removed_by`.
+- **Pre-meditations** are computed in `SpanningTrees::at` (elder rule in the Kruskal pass) and the
+  decided rule is in place: keep iff max(Pre) >= eps and max(Post) >= eps, with a separate
+  threshold for each. They are checked against the matrix reduction on the cube.
+- **Euclidean distance is unsquared** in `mars-trees`. `mars-cli prune` still uses the squared one.
+- **No coface rule** in `mars-trees` (redundant for dimension 1, section 6).
+- **Check on the cylinder:** with the settings of `examples/prune_cylinder.txt` converted
+  (`--euclidean 0.3 --persistence 0.001 --pre-persistence 0`), `mars-trees` keeps the same 136
+  candidate pairs and walls as `run --trees` followed by `prune --slim`, in 23 ms instead of about
+  1.5 s for the prune step alone. With the pre-meditation rule on at the same threshold, 18 more
+  candidates go and 118 walls remain. Of the 114,724 candidates, the face rule removes 86.2 %,
+  the Euclidean rule 13.4 %, the post-meditation rule 0.2 %.
+- **Not done:** `prune --slim` does not share the per-pair test (the slim record has no
+  pre-meditations, and its Euclidean threshold is squared), so its slowness is not fixed. Options
+  C and D are not started. Whether one eps fits both meditations is still open; 118 against 136
+  walls on the cylinder has not been inspected visually.
 
 This note is about *where* pruning runs, not about which pruning rules to use. For the rules and
 the changes already decided (pre-meditations, unsquared Euclidean distance), see `tree_todos.md`,
